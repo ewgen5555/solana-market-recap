@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { UpstreamTimeoutError, withUpstreamTimeout } from "@/lib/upstream";
 
 export const dynamic = "force-dynamic";
+export const maxDuration = 15;
 
 export async function GET() {
   const params = new URLSearchParams({

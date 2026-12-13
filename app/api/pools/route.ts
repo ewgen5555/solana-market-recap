@@ -3,6 +3,7 @@ import type { DexPool } from "@/lib/market";
 import { UpstreamTimeoutError, withUpstreamTimeout } from "@/lib/upstream";
 
 export const dynamic = "force-dynamic";
+export const maxDuration = 15;
 
 function numberOrNull(value: unknown): number | null {
   if (value === null || value === undefined || value === "") return null;
