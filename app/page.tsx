@@ -19,11 +19,19 @@ type LoadState<T> = {
   loading: boolean;
 };
 
+const UI_REQUEST_TIMEOUT_MS = 15_000;
+
 async function loadFeed<T>(url: string): Promise<Feed<T>> {
-  const response = await fetch(url);
-  const result = await response.json();
-  if (!response.ok) throw new Error(result.error ?? `Request failed (${response.status})`);
-  return result as Feed<T>;
+  const signal = AbortSignal.timeout(UI_REQUEST_TIMEOUT_MS);
+  try {
+    const response = await fetch(url, { signal });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error ?? `Request failed (${response.status})`);
+    return result as Feed<T>;
+  } catch (error) {
+    if (signal.aborted) throw new Error("Request timed out after 15 seconds.");
+    throw error;
+  }
 }
 
 function Change({ value }: { value: number | null }) {
@@ -47,23 +55,28 @@ export default function Home() {
   const [markets, setMarkets] = useState<LoadState<MarketCoin>>({ feed: null, error: null, loading: true });
   const [pools, setPools] = useState<LoadState<DexPool>>({ feed: null, error: null, loading: true });
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(() => {
     setMarkets((state) => ({ ...state, loading: true, error: null }));
     setPools((state) => ({ ...state, loading: true, error: null }));
-    const [marketResult, poolResult] = await Promise.allSettled([
-      loadFeed<MarketCoin>("/api/markets"),
-      loadFeed<DexPool>("/api/pools"),
-    ]);
-    setMarkets(
-      marketResult.status === "fulfilled"
-        ? { feed: marketResult.value, error: null, loading: false }
-        : { feed: null, error: marketResult.reason instanceof Error ? marketResult.reason.message : "Market request failed.", loading: false },
-    );
-    setPools(
-      poolResult.status === "fulfilled"
-        ? { feed: poolResult.value, error: null, loading: false }
-        : { feed: null, error: poolResult.reason instanceof Error ? poolResult.reason.message : "Pool request failed.", loading: false },
-    );
+    const updateFeed = async <T,>(
+      url: string,
+      setState: (update: LoadState<T>) => void,
+      fallbackError: string,
+    ) => {
+      try {
+        const feed = await loadFeed<T>(url);
+        setState({ feed, error: null, loading: false });
+      } catch (error) {
+        setState({
+          feed: null,
+          error: error instanceof Error ? error.message : fallbackError,
+          loading: false,
+        });
+      }
+    };
+
+    void updateFeed("/api/markets", setMarkets, "Market request failed.");
+    void updateFeed("/api/pools", setPools, "Pool request failed.");
   }, []);
 
   useEffect(() => { void refresh(); }, [refresh]);
