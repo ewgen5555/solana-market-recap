@@ -31,6 +31,14 @@ docker start solana-market-recap
 docker rm -f solana-market-recap
 ```
 
+## Deploy to Vercel
+
+1. Import this GitHub repository into a Vercel project and keep the detected **Next.js** framework preset and default build/output settings.
+2. Deploy the project. Vercel uses its native Next.js build and default output. Standalone output is enabled only by the Docker build.
+3. Optionally add `COINGECKO_API_KEY` in the Vercel project's Environment Variables for the environments where it is needed, then redeploy. The app also works without this key using CoinGecko's public endpoint. Do not prefix this server-only key with `NEXT_PUBLIC_`.
+
+The market and pool Route Handlers set a 15-second Vercel function maximum to allow their upstream requests to reach the existing 12-second timeout. The browser request limit remains 15 seconds. These endpoints require server functions, so do not configure a static export. See [Next.js output modes](https://nextjs.org/docs/app/api-reference/config/next-config-js/output), [Next.js on Vercel](https://vercel.com/docs/frameworks/full-stack/nextjs), and [Vercel function duration](https://vercel.com/docs/functions/configuring-functions/duration).
+
 ## Data sources and limits
 
 - **Markets:** CoinGecko `/api/v3/coins/markets`, filtered by its `solana-ecosystem` category and ordered by market cap. This is a CoinGecko-defined category, not a strict check for Solana contract addresses; it can include assets such as Tether. The page shows the top 20 rows from at most 100 results.
