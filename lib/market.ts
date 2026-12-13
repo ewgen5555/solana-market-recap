@@ -26,29 +26,34 @@ export type Feed<T> = {
   source: string;
 };
 
-export function getTopMovers(coins: MarketCoin[], limit = 5) {
-  const withChange = coins.filter(
-    (coin): coin is MarketCoin & { price_change_percentage_24h: number } =>
-      typeof coin.price_change_percentage_24h === "number",
+function hasReportedChange(
+  coin: MarketCoin,
+): coin is MarketCoin & { price_change_percentage_24h: number } {
+  return (
+    typeof coin.price_change_percentage_24h === "number" &&
+    Number.isFinite(coin.price_change_percentage_24h)
   );
+}
+
+export function getTopMovers(coins: MarketCoin[], limit = 5) {
+  const withChange = coins.filter(hasReportedChange);
+  const gainers = withChange.filter((coin) => coin.price_change_percentage_24h > 0);
+  const losers = withChange.filter((coin) => coin.price_change_percentage_24h < 0);
 
   return {
-    gainers: [...withChange]
+    gainers: [...gainers]
       .sort((a, b) => b.price_change_percentage_24h - a.price_change_percentage_24h)
       .slice(0, limit),
-    losers: [...withChange]
+    losers: [...losers]
       .sort((a, b) => a.price_change_percentage_24h - b.price_change_percentage_24h)
       .slice(0, limit),
   };
 }
 
 export function createDailySummary(coins: MarketCoin[]) {
-  if (coins.length === 0) return "Market recap is unavailable until live data loads.";
+  if (coins.length === 0) return "No market data is available to generate a recap.";
 
-  const reported = coins.filter(
-    (coin): coin is MarketCoin & { price_change_percentage_24h: number } =>
-      typeof coin.price_change_percentage_24h === "number",
-  );
+  const reported = coins.filter(hasReportedChange);
   if (reported.length === 0) {
     return `Loaded ${coins.length} CoinGecko Solana Ecosystem category assets. 24-hour change data is unavailable.`;
   }
@@ -60,11 +65,20 @@ export function createDailySummary(coins: MarketCoin[]) {
     (coin) => coin.price_change_percentage_24h > 0,
   ).length;
   const { gainers, losers } = getTopMovers(reported, 1);
-  const direction = average > 0.05 ? "higher" : average < -0.05 ? "lower" : "nearly flat";
   const leader = gainers[0];
   const laggard = losers[0];
 
-  return `The category is ${direction} over 24 hours, averaging ${formatPercent(average)}. ${gainersCount} of ${reported.length} assets are up. Top mover: ${leader.name} (${formatPercent(leader.price_change_percentage_24h)}); weakest: ${laggard.name} (${formatPercent(laggard.price_change_percentage_24h)}).`;
+  const assetCount = reported.length === 1 ? "asset" : "assets";
+  const changes = [
+    `Among ${reported.length} ${assetCount} with reported 24-hour changes, the unweighted average change is ${formatPercent(average)}; ${gainersCount} of ${reported.length} are up.`,
+    leader
+      ? `Largest reported gain: ${leader.name} (${formatPercent(leader.price_change_percentage_24h)}).`
+      : "No positive changes were reported.",
+    laggard
+      ? `Largest reported loss: ${laggard.name} (${formatPercent(laggard.price_change_percentage_24h)}).`
+      : "No negative changes were reported.",
+  ];
+  return changes.join(" ");
 }
 
 export function formatPercent(value: number | null | undefined) {

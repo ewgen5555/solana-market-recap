@@ -129,7 +129,7 @@ export default function Home() {
           <div className="stats">
             <article><span>ASSETS TRACKED</span><strong>{coins.length}</strong><small>CoinGecko category results</small></article>
             <article><span>CATEGORY AVERAGE · 24H</span><strong><Change value={averageChange} /></strong><small>Unweighted mean of reported changes</small></article>
-            <article><span>GAINERS · 24H</span><strong>{coins.filter((coin) => (coin.price_change_percentage_24h ?? 0) > 0).length}</strong><small>Assets with positive change</small></article>
+            <article><span>GAINERS · 24H</span><strong>{coins.filter((coin) => typeof coin.price_change_percentage_24h === "number" && Number.isFinite(coin.price_change_percentage_24h) && coin.price_change_percentage_24h > 0).length}</strong><small>Assets with positive reported change</small></article>
           </div>
           <div className="table-scroll">
             <table>
@@ -146,8 +146,8 @@ export default function Home() {
       </section>
 
       <div className="movers">
-        <MoverCard title="Top gainers" direction="up" coins={movers.gainers} loading={markets.loading} />
-        <MoverCard title="Top losers" direction="down" coins={movers.losers} loading={markets.loading} />
+        <MoverCard title="Top gainers" direction="up" coins={movers.gainers} hasReportedChanges={reportedChanges.length > 0} loading={markets.loading} />
+        <MoverCard title="Top losers" direction="down" coins={movers.losers} hasReportedChanges={reportedChanges.length > 0} loading={markets.loading} />
       </div>
 
       <section className="section">
@@ -171,10 +171,10 @@ export default function Home() {
   );
 }
 
-function MoverCard({ title, direction, coins, loading }: { title: string; direction: "up" | "down"; coins: MarketCoin[]; loading: boolean }) {
+function MoverCard({ title, direction, coins, hasReportedChanges, loading }: { title: string; direction: "up" | "down"; coins: MarketCoin[]; hasReportedChanges: boolean; loading: boolean }) {
   return <section className="mover-card">
     <div className="mover-heading"><span className={`mover-icon ${direction}`}>{direction === "up" ? "↗" : "↘"}</span><div><h2>{title}</h2><small>24-hour performance</small></div></div>
-    {loading && !coins.length ? <p className="empty">Loading…</p> : !coins.length ? <p className="empty">No 24-hour change data available.</p> : <div>
+    {loading && !coins.length ? <p className="empty">Loading…</p> : !coins.length ? <p className="empty">{hasReportedChanges ? `No ${direction === "up" ? "positive" : "negative"} 24-hour changes were reported.` : "No 24-hour change data available."}</p> : <div>
       {coins.map((coin, index) => <div className="mover-row" key={coin.id}>
         <span className="rank">{String(index + 1).padStart(2, "0")}</span>
         {coin.image && <img src={coin.image} alt="" />}
