@@ -20,6 +20,16 @@ export type DexPool = {
   reserveUsd: number | null;
 };
 
+export type SolanaCandle = {
+  time: number;
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+  volumeUsd: number;
+  count: number;
+};
+
 export type Feed<T> = {
   data: T[];
   fetchedAt: string;
