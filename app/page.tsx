@@ -11,6 +11,7 @@ import {
   formatUsd,
   getTopMovers,
   MarketCoin,
+  SolanaCandle,
 } from "@/lib/market";
 
 type LoadState<T> = {
@@ -54,10 +55,12 @@ function ErrorState({ error }: { error: string }) {
 export default function Home() {
   const [markets, setMarkets] = useState<LoadState<MarketCoin>>({ feed: null, error: null, loading: true });
   const [pools, setPools] = useState<LoadState<DexPool>>({ feed: null, error: null, loading: true });
+  const [candles, setCandles] = useState<LoadState<SolanaCandle>>({ feed: null, error: null, loading: true });
 
   const refresh = useCallback(() => {
     setMarkets((state) => ({ ...state, loading: true, error: null }));
     setPools((state) => ({ ...state, loading: true, error: null }));
+    setCandles((state) => ({ ...state, loading: true, error: null }));
     const updateFeed = async <T,>(
       url: string,
       setState: (update: LoadState<T>) => void,
@@ -77,6 +80,7 @@ export default function Home() {
 
     void updateFeed("/api/markets", setMarkets, "Market request failed.");
     void updateFeed("/api/pools", setPools, "Pool request failed.");
+    void updateFeed("/api/vybe/candles", setCandles, "Vybe candle request failed.");
   }, []);
 
   useEffect(() => { void refresh(); }, [refresh]);
@@ -92,7 +96,7 @@ export default function Home() {
   const poolRows = [...(pools.feed?.data ?? [])]
     .sort((a, b) => (b.volume24hUsd ?? 0) - (a.volume24hUsd ?? 0))
     .slice(0, 8);
-  const busy = markets.loading || pools.loading;
+  const busy = markets.loading || pools.loading || candles.loading;
 
   return (
     <main className="shell">
@@ -152,6 +156,16 @@ export default function Home() {
 
       <section className="section">
         <div className="section-heading">
+          <div><p className="eyebrow">VYBE · VETTED SOLANA MARKETS</p><h2>SOL hourly price action</h2></div>
+          <UpdatedAt label="Received" value={candles.feed?.fetchedAt} />
+        </div>
+        <p className="note">Up to 24 hourly SOL/USD candles aggregated from Vybe-vetted pools, with USD volume and trade counts. This complements the broad CoinGecko ecosystem view and GeckoTerminal pool snapshots.</p>
+        {candles.error && <ErrorState error={candles.error} />}
+        {candles.loading && !candles.feed ? <div className="loading">Loading Vybe candle data…</div> : candles.feed?.data.length ? <CandlePanel candles={candles.feed.data} /> : !candles.error ? <div className="loading">Vybe returned no SOL candles for this period.</div> : null}
+      </section>
+
+      <section className="section">
+        <div className="section-heading">
           <div><p className="eyebrow">GECKOTERMINAL · SOLANA NETWORK</p><h2>DEX pools</h2></div>
           <UpdatedAt label="Received" value={pools.feed?.fetchedAt} />
         </div>
@@ -166,9 +180,59 @@ export default function Home() {
         </div> : !pools.error ? <div className="loading">No pool data was returned by GeckoTerminal.</div> : null}
       </section>
 
-      <footer><span>CoinGecko market data · GeckoTerminal pool data</span><span>Public data only · No wallet connection or trading</span></footer>
+      <footer><span>CoinGecko market data · GeckoTerminal pools · Vybe candles</span><span>Public data only · No wallet connection or trading</span></footer>
     </main>
   );
+}
+
+function CandlePanel({ candles }: { candles: SolanaCandle[] }) {
+  const first = candles[0];
+  const last = candles[candles.length - 1];
+  const change = first.open ? ((last.close - first.open) / first.open) * 100 : null;
+  const totalVolume = candles.reduce((sum, candle) => sum + candle.volumeUsd, 0);
+  const totalTrades = candles.reduce((sum, candle) => sum + candle.count, 0);
+  const low = Math.min(...candles.map((candle) => candle.low));
+  const high = Math.max(...candles.map((candle) => candle.high));
+  const range = high - low || high * 0.02 || 1;
+  const xStart = 32;
+  const chartWidth = 736;
+  const priceTop = 16;
+  const priceHeight = 154;
+  const priceY = (value: number) => priceTop + ((high - value) / range) * priceHeight;
+  const slotWidth = chartWidth / candles.length;
+  const maxVolume = Math.max(...candles.map((candle) => candle.volumeUsd), 1);
+  const timeLabel = (time: number) => new Date(time * 1_000).toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit", timeZone: "UTC" });
+
+  return <>
+    <div className="stats candle-stats">
+      <article><span>WINDOW CHANGE · VYBE</span><strong><Change value={change} /></strong><small>First open to latest close</small></article>
+      <article><span>LATEST CLOSE · USD</span><strong>{formatUsd(last.close)}</strong><small>Candle start {new Date(last.time * 1_000).toISOString().slice(0, 16).replace("T", " ")} UTC</small></article>
+      <article><span>VETTED VOLUME · WINDOW</span><strong>{formatCompactUsd(totalVolume)}</strong><small>Sum of hourly USD volume</small></article>
+      <article><span>TRADES · WINDOW</span><strong>{totalTrades.toLocaleString("en-US")}</strong><small>Sum of hourly trade counts</small></article>
+    </div>
+    <div className="candle-chart">
+      <svg viewBox="0 0 800 250" role="img" aria-label={`SOL hourly candlestick chart from ${timeLabel(first.time)} to ${timeLabel(last.time)} UTC`}>
+        <line x1="30" y1="190" x2="770" y2="190" className="chart-rule" />
+        <text x="30" y="12" className="chart-axis">{formatUsd(high)}</text>
+        <text x="770" y="12" textAnchor="end" className="chart-axis">{formatUsd(low)}</text>
+        {candles.map((candle, index) => {
+          const center = xStart + slotWidth * index + slotWidth / 2;
+          const rising = candle.close >= candle.open;
+          const bodyTop = priceY(Math.max(candle.open, candle.close));
+          const bodyHeight = Math.max(2, Math.abs(priceY(candle.open) - priceY(candle.close)));
+          const volumeHeight = (candle.volumeUsd / maxVolume) * 39;
+          return <g key={candle.time} className={rising ? "candle-up" : "candle-down"}>
+            <line x1={center} y1={priceY(candle.high)} x2={center} y2={priceY(candle.low)} className="candle-wick" />
+            <rect x={center - Math.min(9, slotWidth * 0.32)} y={bodyTop} width={Math.min(18, slotWidth * 0.64)} height={bodyHeight} rx="1" className="candle-body" />
+            <rect x={center - Math.min(9, slotWidth * 0.32)} y={239 - volumeHeight} width={Math.min(18, slotWidth * 0.64)} height={volumeHeight} rx="1" className="candle-volume" />
+          </g>;
+        })}
+        <text x="32" y="249" className="chart-axis">{timeLabel(first.time)} UTC</text>
+        <text x="768" y="249" textAnchor="end" className="chart-axis">{timeLabel(last.time)} UTC</text>
+      </svg>
+    </div>
+    <p className="candle-footnote">{candles.length} hourly candles · USD prices from vetted USDC, USDT, PYUSD, and wSOL liquidity pools.</p>
+  </>;
 }
 
 function MoverCard({ title, direction, coins, hasReportedChanges, loading }: { title: string; direction: "up" | "down"; coins: MarketCoin[]; hasReportedChanges: boolean; loading: boolean }) {
